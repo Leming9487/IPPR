@@ -1,0 +1,11 @@
+.pyenv/
+.venv-paddleocr*/
+_cleanup_archive*/
+_tmp*/
+hybrid_ui_output/
+*.asv
+*.fig
+*.mat
+__pycache__/
+*.pyc
+
