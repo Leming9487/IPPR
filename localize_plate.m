@@ -126,7 +126,26 @@ if isempty(candidateStruct)
         'No SRP/DRP candidate passed the MLS geometric filters.');
 end
 
-[~, bestIndex] = max([candidateStruct.Score]);
+adjustedScores = [candidateStruct.Score];
+for k = 1:numel(candidateStruct)
+    ratio = candidateStruct(k).Ratio;
+    bbox = candidateStruct(k).BoundingBox;
+    width = bbox(3);
+    height = bbox(4);
+
+    if strcmp(candidateStruct(k).PlateType, 'SRP')
+        srpShape = ratio >= 3.0 && ratio <= 7.0 && width >= 55 && height >= 16;
+        if srpShape
+            adjustedScores(k) = adjustedScores(k) * 2.0;
+        else
+            adjustedScores(k) = adjustedScores(k) * 1.25;
+        end
+    else
+        adjustedScores(k) = adjustedScores(k) * 0.45;
+    end
+end
+
+[~, bestIndex] = max(adjustedScores);
 bestCandidate = candidateStruct(bestIndex);
 candidateTable = struct2table(candidateStruct);
 
