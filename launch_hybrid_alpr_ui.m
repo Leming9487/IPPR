@@ -122,8 +122,11 @@ app.lastResult = [];
 
             originalImage = imread(app.imagePath);
             [topHatImage, ~, ~] = preprocess_image(originalImage, false);
-            [plateCrop, bestCandidate] = localize_plate(topHatImage, originalImage, false);
-            [deskewedPlate, ~, skewAngle] = correct_skew(plateCrop, false);
+            alprResult = run_hybrid_alpr_candidates(app.imagePath, false);
+            plateCrop = alprResult.plateCrop;
+            bestCandidate = alprResult.bestCandidate;
+            deskewedPlate = alprResult.deskewedPlate;
+            skewAngle = alprResult.skewAngle;
 
             imshow(topHatImage, 'Parent', app.preprocessAxes);
             title(app.preprocessAxes, 'Top-Hat Preprocessing');
@@ -132,49 +135,33 @@ app.lastResult = [];
             imshow(deskewedPlate, 'Parent', app.deskewedAxes);
             title(app.deskewedAxes, sprintf('Deskewed %.2f deg', skewAngle));
 
-            runDir = tempname;
-            mkdir(runDir);
-            tempCleanup = onCleanup(@() cleanupRunDir(runDir));
-            cropPath = fullfile(runDir, 'deskewed_plate.png');
-            jsonPath = fullfile(runDir, 'ocr_result.json');
-            annotatedPath = fullfile(runDir, 'paddle_annotated.png');
-            imwrite(deskewedPlate, cropPath);
-
-            app.statusLabel.Text = 'Running PaddleOCR on MATLAB crop...';
+            app.statusLabel.Text = 'Ranking plate candidates with PaddleOCR...';
             drawnow;
-            ocrResult = runPaddle(cropPath, jsonPath, annotatedPath);
 
-            if exist(annotatedPath, 'file')
-                annotatedImage = imread(annotatedPath);
-                imshow(annotatedImage, 'Parent', app.annotatedAxes);
-            else
-                imshow(deskewedPlate, 'Parent', app.annotatedAxes);
-            end
-            title(app.annotatedAxes, 'PaddleOCR on MATLAB Crop');
+            imshow(deskewedPlate, 'Parent', app.annotatedAxes);
+            title(app.annotatedAxes, 'Selected OCR-Ranked Candidate');
 
-            app.rawLabel.Text = sprintf('Raw OCR: %s', ocrResult.raw_text);
-            app.correctedLabel.Text = sprintf('Corrected: %s', ocrResult.corrected_text);
-            app.confLabel.Text = sprintf('Confidence: %.4f', ocrResult.confidence);
+            app.rawLabel.Text = sprintf('Raw OCR: %s', alprResult.rawString);
+            app.correctedLabel.Text = sprintf('Corrected: %s', alprResult.correctedString);
+            app.confLabel.Text = sprintf('Confidence: %.4f', alprResult.confidence);
             app.metaLabel.Text = sprintf('Type: %s | Ratio: %.2f | Skew: %.2f deg', ...
                 bestCandidate.PlateType, bestCandidate.Ratio, skewAngle);
 
             details = {
                 sprintf('Input image: %s', app.imagePath)
-                sprintf('Paddle status: %s', ocrResult.status)
-                sprintf('Candidate score: %.2f', ocrResult.score)
-                'Detections:'
+                sprintf('Valid plate: %d', alprResult.validPlate)
+                'Candidate evaluations:'
             };
-            for k = 1:numel(ocrResult.detections)
-                d = ocrResult.detections(k);
-                details{end + 1} = sprintf('  %s -> %s | conf %.4f | score %.2f | %s', ...
-                    d.raw_text, d.corrected_text, d.confidence, d.score, d.source); %#ok<AGROW>
-            end
-            if isfield(ocrResult, 'error') && strlength(string(ocrResult.error)) > 0
-                details{end + 1} = sprintf('Error: %s', ocrResult.error);
+            evalTable = alprResult.evaluations;
+            for k = 1:height(evalTable)
+                details{end + 1} = sprintf('  %d. %s -> %s | conf %.4f | valid %d | %s ratio %.2f', ...
+                    evalTable.Index(k), evalTable.RawText(k), evalTable.CorrectedText(k), ...
+                    evalTable.Confidence(k), evalTable.ValidPlate(k), ...
+                    evalTable.PlateType(k), evalTable.Ratio(k)); %#ok<AGROW>
             end
             app.detailArea.Value = details;
             app.statusLabel.Text = 'Done.';
-            app.lastResult = ocrResult;
+            app.lastResult = alprResult;
         catch err
             app.statusLabel.Text = 'Failed.';
             uialert(app.fig, err.message, 'ALPR Error');
